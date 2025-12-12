@@ -1,0 +1,91 @@
+# Docker Compose para desarrollo (con hot-reload)
+version: '3.8'
+
+services:
+  # Backend con Tesseract OCR - Modo desarrollo
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: pipeshub_backend_dev
+    ports:
+      - "8000:8000"
+    environment:
+      # Database
+      DATABASE_URL: postgresql+asyncpg://pipeshub:pipeshub_password@postgres:5432/pipeshub
+      DATABASE_SYNC_URL: postgresql://pipeshub:pipeshub_password@postgres:5432/pipeshub
+      # Qdrant
+      QDRANT_URL: http://qdrant:6333
+      # Redis
+      REDIS_URL: redis://redis:6379/0
+      # Desarrollo
+      - JWT_SECRET_KEY
+      - TOKEN_ENCRYPTION_KEY
+      - OPENROUTER_API_KEY
+      - CORS_ORIGINS
+    volumes:
+      - ./backend:/app/backend
+      - ./logs:/app/logs
+      # Excluir venv y __pycache__ del volumen
+      - /app/venv
+      - /app/__pycache__
+    command: ["uvicorn", "backend.src.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    env_file:
+      - .env
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: pipeshub_postgres
+    environment:
+      POSTGRES_USER: pipeshub
+      POSTGRES_PASSWORD: pipeshub_password
+      POSTGRES_DB: pipeshub
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pipeshub"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: pipeshub_qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:6333/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: pipeshub_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  qdrant_data:
+  redis_data:
